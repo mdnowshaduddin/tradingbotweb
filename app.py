@@ -80,7 +80,7 @@ def index():
         custom_market = request.form.get("custom_market", "EUR/USD").strip() or "EUR/USD"
         count = int(request.form.get("count", 5) or 5)
         now_str = datetime.now().strftime("%I:%M:%S %p")
-        choices = ["BUY", "WAIT"]
+        choices = ["BUY", "SELL", "WAIT"]
         signals = [{"time": now_str, "signal": random.choice(choices)} for _ in range(count)]
 
     return render_template_string(
