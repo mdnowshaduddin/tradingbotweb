@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import random
 from flask import Flask, render_template_string, request
 
@@ -10,7 +10,7 @@ HTML_TEMPLATE = """
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Signal Helper</title>
+  <title>Trading Signal Helper</title>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -19,11 +19,15 @@ HTML_TEMPLATE = """
       padding: 20px;
     }
     .card {
-      max-width: 480px;
+      max-width: 500px;
       margin: auto;
       background: #1f2937;
       padding: 20px;
       border-radius: 12px;
+    }
+    h2 {
+      margin-top: 0;
+      margin-bottom: 12px;
     }
     label {
       display: block;
@@ -51,6 +55,9 @@ HTML_TEMPLATE = """
       font-weight: bold;
       cursor: pointer;
     }
+    button:hover {
+      background: #1d4ed8;
+    }
     .signal-box {
       background: #111827;
       border: 1px solid #374151;
@@ -65,9 +72,9 @@ HTML_TEMPLATE = """
       font-weight: bold;
       margin-bottom: 6px;
     }
-    .BUY { background: #065f46; color: #6ee7b7; }
-    .SELL { background: #7f1d1d; color: #fca5a5; }
-    .WAIT { background: #78350f; color: #fcd34d; }
+    .UP { background: #065f46; color: #6ee7b7; }
+    .DOWN { background: #7f1d1d; color: #fca5a5; }
+    .NO_TRADE { background: #78350f; color: #fcd34d; }
     .meta {
       font-size: 13px;
       color: #9ca3af;
@@ -76,7 +83,8 @@ HTML_TEMPLATE = """
     .note {
       font-size: 13px;
       color: #e5e7eb;
-      margin-top: 6px;
+      margin-top: 8px;
+      line-height: 1.45;
     }
   </style>
 </head>
@@ -84,24 +92,36 @@ HTML_TEMPLATE = """
   <div class="card">
     <h2>Trading Signal Helper</h2>
     <form method="POST">
+      <label>ব্রোকার সিলেক্ট করুন</label>
+      <select name="broker">
+        <option value="Quotex" {% if broker == "Quotex" %}selected{% endif %}>Quotex</option>
+        <option value="Goldvest" {% if broker == "Goldvest" %}selected{% endif %}>Goldvest</option>
+        <option value="Pocket Option" {% if broker == "Pocket Option" %}selected{% endif %}>Pocket Option</option>
+      </select>
+
+      <label>মার্কেট সিলেক্ট করুন (Real / OTC)</label>
+      <select name="market_type">
+        <option value="Real Market" {% if market_type == "Real Market" %}selected{% endif %}>Real Market</option>
+        <option value="OTC Market" {% if market_type == "OTC Market" %}selected{% endif %}>OTC Market</option>
+      </select>
+
       <label>সময় মোড (Time / Timer)</label>
       <select name="time_mode">
-        <option value="Market Time" {% if time_mode == "Market Time" %}selected{% endif %}>Market Time (মার্কেট টাইম অনুযায়ী)</option>
-        <option value="Timer" {% if time_mode == "Timer" %}selected{% endif %}>Timer (নিজে সিলেক্ট করা টাইমার)</option>
+        <option value="Time" {% if time_mode == "Time" %}selected{% endif %}>Time (মার্কেট টাইম)</option>
+        <option value="Timer" {% if time_mode == "Timer" %}selected{% endif %}>Timer (টাইমফ্রেম / কাউন্টডাউন)</option>
       </select>
 
-      <label>Market Time জোন (Market Time সিলেক্ট করলে)</label>
+      <label>টাইম জোন (BD / US)</label>
       <select name="market_zone">
-        <option value="BD (UTC+6)" {% if market_zone == "BD (UTC+6)" %}selected{% endif %}>BD (UTC+6)</option>
-        <option value="UTC" {% if market_zone == "UTC" %}selected{% endif %}>UTC</option>
+        <option value="BD(UTC+6)" {% if market_zone == "BD(UTC+6)" %}selected{% endif %}>BD(UTC+6)</option>
+        <option value="US(UTC-5)" {% if market_zone == "US(UTC-5)" %}selected{% endif %}>US(UTC-5)</option>
       </select>
 
-      <label>Timer সময় (Timer সিলেক্ট করলে)</label>
-      <select name="timer_duration">
-        <option value="30s" {% if timer_duration == "30s" %}selected{% endif %}>30s</option>
-        <option value="1m" {% if timer_duration == "1m" %}selected{% endif %}>1m</option>
-        <option value="5m" {% if timer_duration == "5m" %}selected{% endif %}>5m</option>
-        <option value="10m" {% if timer_duration == "10m" %}selected{% endif %}>10m</option>
+      <label>টাইমফ্রেম / Timer সময়</label>
+      <select name="timeframe">
+        {% for tf in timeframes %}
+          <option value="{{ tf }}" {% if timeframe == tf %}selected{% endif %}>{{ tf }}</option>
+        {% endfor %}
       </select>
 
       <label>সিগন্যাল / অ্যানালাইসিস মোড</label>
@@ -117,8 +137,9 @@ HTML_TEMPLATE = """
       <h3 style="margin-top: 20px;">ফলাফল</h3>
       {% for item in signals %}
         <div class="signal-box">
-          <span class="badge {{ item.action }}">{{ item.action }}</span>
-          <div class="meta">মোড: {{ item.analysis_mode }} | {{ item.time_info }}</div>
+          <span class="badge {{ item.badge_class }}">{{ item.action }}</span>
+          <div class="meta">ব্রোকার: {{ item.broker }} | মার্কেট: {{ item.market_type }} | মোড: {{ item.analysis_mode }}</div>
+          <div class="meta">টাইমফ্রেম: {{ item.timeframe }} | {{ item.time_info }}</div>
           {% if item.note %}
             <div class="note">অ্যানালাইসিস নোট: {{ item.note }}</div>
           {% endif %}
@@ -130,60 +151,96 @@ HTML_TEMPLATE = """
 </html>
 """
 
+TIMEFRAMES = ["5s", "10s", "15s", "30s", "35s", "40s", "45s", "50s", "55s", "1m", "2m", "5m"]
+
+SECONDS_MAP = {
+    "5s": 5,
+    "10s": 10,
+    "15s": 15,
+    "30s": 30,
+    "35s": 35,
+    "40s": 40,
+    "45s": 45,
+    "50s": 50,
+    "55s": 55,
+    "1m": 60,
+    "2m": 120,
+    "5m": 300,
+}
+
 AUTO_NOTES = {
-    "BUY": "স্বল্পমেয়াদী সাপোর্ট লেভেলের কাছাকাছি বাউন্স ও ঊর্ধ্বমুখী চাপের ইঙ্গিত—নিজের রিস্ক অনুযায়ী যাচাই করুন।",
-    "SELL": "রেজিস্ট্যান্স জোনের কাছাকাছি চাপ বা নিম্নমুখী গতি—নিজের এন্ট্রি ও রিস্ক ম্যানেজমেন্ট যাচাই করুন।",
-    "WAIT": "মার্কেটে দিক পরিষ্কার নয় বা সাইডওয়েজ মুভমেন্ট—তাড়াহুড়ো না করে অপেক্ষা করাই নিরাপদ।"
+    "Real Market": {
+        "UP": "Real Market-এ সাপোর্ট লেভেলের কাছাকাছি বাউন্স ও UP চাপের ইঙ্গিত—নিজের রিস্ক অনুযায়ী চার্ট যাচাই করুন।",
+        "DOWN": "Real Market-এ রেজিস্ট্যান্স জোনের কাছাকাছি চাপ ও DOWN গতির ইঙ্গিত—নিজের এন্ট্রি ও রিস্ক যাচাই করুন।",
+        "NO TRADE": "Real Market-এ দিক পরিষ্কার নয় বা সাইডওয়েজ মুভমেন্ট—এই সময় NO TRADE থাকাই নিরাপদ।"
+    },
+    "OTC Market": {
+        "UP": "OTC Market-এ স্বল্পমেয়াদী সাপোর্ট থেকে UP বাউন্সের সম্ভাবনা—হঠাৎ স্পাইকের বিষয়ে সতর্ক থাকুন।",
+        "DOWN": "OTC Market-এ ওপরের লেভেল থেকে DOWN পুলব্যাকের ইঙ্গিত—ছোট রিস্কে নিজের চার্ট যাচাই করুন।",
+        "NO TRADE": "OTC Market-এ মুভমেন্ট অস্থির বা অস্পষ্ট—পরিষ্কার সেটআপ না পাওয়া পর্যন্ত NO TRADE থাকুন।"
+    }
 }
 
 
-def get_current_market_now(market_zone: str) -> datetime:
+def get_current_zone_now(market_zone: str) -> datetime:
     utc_now = datetime.now(timezone.utc)
-    if market_zone == "BD (UTC+6)":
-        return utc_now + timedelta(hours=6)
-    return utc_now
+    if market_zone == "US(UTC-5)":
+        return utc_now - timedelta(hours=5)
+    return utc_now + timedelta(hours=6)
 
 
-def get_time_label(time_mode: str, market_zone: str, timer_duration: str) -> str:
-    now = get_current_market_now(market_zone)
+def get_time_label(time_mode: str, market_zone: str, timeframe: str) -> str:
+    now = get_current_zone_now(market_zone)
     if time_mode == "Timer":
-        seconds_map = {"30s": 30, "1m": 60, "5m": 300, "10m": 600}
-        sec = seconds_map.get(timer_duration, 60)
+        sec = SECONDS_MAP.get(timeframe, 60)
         end_time = (now + timedelta(seconds=sec)).strftime("%H:%M:%S")
-        return f"Timer ({timer_duration}) — শুরু {now.strftime('%H:%M:%S')}, শেষ {end_time}"
-    return f"Market Time ({market_zone}) — {now.strftime('%H:%M:%S')}"
+        return f"Timer ({timeframe}) — শুরু {now.strftime('%H:%M:%S')}, শেষ {end_time} [{market_zone}]"
+    return f"Time [{market_zone}] — {now.strftime('%H:%M:%S')}"
 
 
 @app.route("/", methods=["GET", "POST"])
 def index():
-    time_mode = "Market Time"
-    market_zone = "BD (UTC+6)"
-    timer_duration = "1m"
+    broker = "Quotex"
+    market_type = "Real Market"
+    time_mode = "Time"
+    market_zone = "BD(UTC+6)"
+    timeframe = "1m"
     analysis_mode = "Manual"
     signals = []
 
     if request.method == "POST":
-        time_mode = request.form.get("time_mode", "Market Time")
-        market_zone = request.form.get("market_zone", "BD (UTC+6)")
-        timer_duration = request.form.get("timer_duration", "1m")
+        broker = request.form.get("broker", "Quotex")
+        market_type = request.form.get("market_type", "Real Market")
+        time_mode = request.form.get("time_mode", "Time")
+        market_zone = request.form.get("market_zone", "BD(UTC+6)")
+        timeframe = request.form.get("timeframe", "1m")
         analysis_mode = request.form.get("analysis_mode", "Manual")
 
-        action = random.choice(["BUY", "SELL", "WAIT"])
-        time_info = get_time_label(time_mode, market_zone, timer_duration)
-        note = AUTO_NOTES[action] if analysis_mode == "Auto Analyze" else ""
+        action = random.choice(["UP", "DOWN", "NO TRADE"])
+        badge_class = "NO_TRADE" if action == "NO TRADE" else action
+        time_info = get_time_label(time_mode, market_zone, timeframe)
+        market_notes = AUTO_NOTES.get(market_type, AUTO_NOTES["Real Market"])
+        note = market_notes[action] if analysis_mode == "Auto Analyze" else ""
 
         signals.append({
             "action": action,
+            "badge_class": badge_class,
+            "broker": broker,
+            "market_type": market_type,
             "analysis_mode": analysis_mode,
+            "timeframe": timeframe,
             "time_info": time_info,
             "note": note,
         })
 
     return render_template_string(
         HTML_TEMPLATE,
+        broker=broker,
+        market_type=market_type,
         time_mode=time_mode,
         market_zone=market_zone,
-        timer_duration=timer_duration,
+        timeframe=timeframe,
+        timeframes=TIMEFRAMES,
         analysis_mode=analysis_mode,
         signals=signals,
     )
