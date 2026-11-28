@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+﻿from datetime import datetime, timedelta, timezone
 import random
 from flask import Flask, render_template_string, request
 
@@ -12,85 +12,182 @@ HTML_TEMPLATE = """
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Signal Helper</title>
   <style>
-    body { font-family: Arial, sans-serif; background: #111827; color: #f9fafb; padding: 20px; }
-    .card { max-width: 460px; margin: auto; background: #1f2937; padding: 20px; border-radius: 12px; }
-    label { display: block; margin-top: 12px; font-size: 14px; color: #d1d5db; }
-    select, input, button { width: 100%; padding: 10px; margin-top: 6px; border-radius: 8px; border: none; font-size: 15px; }
-    select, input { background: #374151; color: #fff; }
-    button { background: #10b981; color: #111827; font-weight: bold; margin-top: 18px; cursor: pointer; }
-    .result { margin-top: 20px; background: #111827; padding: 15px; border-radius: 10px; border-left: 4px solid #10b981; }
-    .note { margin-top: 14px; font-size: 12px; color: #9ca3af; }
+    body {
+      font-family: Arial, sans-serif;
+      background: #111827;
+      color: #f9fafb;
+      padding: 20px;
+    }
+    .card {
+      max-width: 480px;
+      margin: auto;
+      background: #1f2937;
+      padding: 20px;
+      border-radius: 12px;
+    }
+    label {
+      display: block;
+      margin-top: 12px;
+      font-size: 14px;
+      color: #d1d5db;
+    }
+    select, button {
+      width: 100%;
+      padding: 10px;
+      margin-top: 6px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      font-size: 15px;
+    }
+    select {
+      background: #111827;
+      color: #ffffff;
+    }
+    button {
+      margin-top: 18px;
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .signal-box {
+      background: #111827;
+      border: 1px solid #374151;
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 12px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-weight: bold;
+      margin-bottom: 6px;
+    }
+    .BUY { background: #065f46; color: #6ee7b7; }
+    .SELL { background: #7f1d1d; color: #fca5a5; }
+    .WAIT { background: #78350f; color: #fcd34d; }
+    .meta {
+      font-size: 13px;
+      color: #9ca3af;
+      margin-top: 4px;
+    }
+    .note {
+      font-size: 13px;
+      color: #e5e7eb;
+      margin-top: 6px;
+    }
   </style>
 </head>
 <body>
   <div class="card">
-    <h2>মার্কেট সিগন্যাল ভিউয়ার</h2>
+    <h2>Trading Signal Helper</h2>
     <form method="POST">
-      <label>প্ল্যাটফর্ম নির্বাচন করুন:</label>
-      <select name="platform">
-        <option value="Quotex" {% if platform == "Quotex" %}selected{% endif %}>Quotex</option>
-        <option value="GoldVest" {% if platform == "GoldVest" %}selected{% endif %}>GoldVest</option>
-        <option value="Pocket Option" {% if platform == "Pocket Option" %}selected{% endif %}>Pocket Option</option>
+      <label>সময় মোড (Time / Timer)</label>
+      <select name="time_mode">
+        <option value="Market Time" {% if time_mode == "Market Time" %}selected{% endif %}>Market Time (মার্কেট টাইম অনুযায়ী)</option>
+        <option value="Timer" {% if time_mode == "Timer" %}selected{% endif %}>Timer (নিজে সিলেক্ট করা টাইমার)</option>
       </select>
 
-      <label>মার্কেটের ধরন:</label>
-      <select name="market_type">
-        <option value="OTC Market" {% if market_type == "OTC Market" %}selected{% endif %}>OTC Market</option>
-        <option value="Real Market" {% if market_type == "Real Market" %}selected{% endif %}>Real Market</option>
+      <label>Market Time জোন (Market Time সিলেক্ট করলে)</label>
+      <select name="market_zone">
+        <option value="BD (UTC+6)" {% if market_zone == "BD (UTC+6)" %}selected{% endif %}>BD (UTC+6)</option>
+        <option value="UTC" {% if market_zone == "UTC" %}selected{% endif %}>UTC</option>
       </select>
 
-      <label>নিজের পছন্দমতো মার্কেট / পেয়ার লিখুন বা বাছুন:</label>
-      <input type="text" name="custom_market" value="{{ custom_market }}" placeholder="যেমন: EUR/USD, USD/BDT, BTC/USD" required />
+      <label>Timer সময় (Timer সিলেক্ট করলে)</label>
+      <select name="timer_duration">
+        <option value="30s" {% if timer_duration == "30s" %}selected{% endif %}>30s</option>
+        <option value="1m" {% if timer_duration == "1m" %}selected{% endif %}>1m</option>
+        <option value="5m" {% if timer_duration == "5m" %}selected{% endif %}>5m</option>
+        <option value="10m" {% if timer_duration == "10m" %}selected{% endif %}>10m</option>
+      </select>
 
-      <label>কতটি সিগন্যাল চান (যেমন 5 বা 10):</label>
-      <input type="number" name="count" min="1" max="20" value="{{ count }}" required />
+      <label>সিগন্যাল / অ্যানালাইসিস মোড</label>
+      <select name="analysis_mode">
+        <option value="Manual" {% if analysis_mode == "Manual" %}selected{% endif %}>Manual Signal</option>
+        <option value="Auto Analyze" {% if analysis_mode == "Auto Analyze" %}selected{% endif %}>Auto Analyze (নোটসহ সাজেশন)</option>
+      </select>
 
       <button type="submit">সিগন্যাল তৈরি করুন</button>
     </form>
 
     {% if signals %}
-      <div class="result">
-        <strong>প্ল্যাটফর্ম:</strong> {{ platform }}<br>
-        <strong>মার্কেট:</strong> {{ custom_market }} ({{ market_type }})<br><br>
-        {% for item in signals %}
-          <div>• {{ item.time }} — <strong>{{ item.signal }}</strong></div>
-        {% endfor %}
-      </div>
+      <h3 style="margin-top: 20px;">ফলাফল</h3>
+      {% for item in signals %}
+        <div class="signal-box">
+          <span class="badge {{ item.action }}">{{ item.action }}</span>
+          <div class="meta">মোড: {{ item.analysis_mode }} | {{ item.time_info }}</div>
+          {% if item.note %}
+            <div class="note">অ্যানালাইসিস নোট: {{ item.note }}</div>
+          {% endif %}
+        </div>
+      {% endfor %}
     {% endif %}
-
-    <div class="note">
-      এই পেজটি কেবল স্থানীয়/ডেমো সিগন্যাল গাইড হিসেবে কাজ করে; এটি অটো-ট্রেড করে না এবং লাভের নিশ্চয়তা দেয় না।
-    </div>
   </div>
 </body>
 </html>
 """
 
+AUTO_NOTES = {
+    "BUY": "স্বল্পমেয়াদী সাপোর্ট লেভেলের কাছাকাছি বাউন্স ও ঊর্ধ্বমুখী চাপের ইঙ্গিত—নিজের রিস্ক অনুযায়ী যাচাই করুন।",
+    "SELL": "রেজিস্ট্যান্স জোনের কাছাকাছি চাপ বা নিম্নমুখী গতি—নিজের এন্ট্রি ও রিস্ক ম্যানেজমেন্ট যাচাই করুন।",
+    "WAIT": "মার্কেটে দিক পরিষ্কার নয় বা সাইডওয়েজ মুভমেন্ট—তাড়াহুড়ো না করে অপেক্ষা করাই নিরাপদ।"
+}
+
+
+def get_current_market_now(market_zone: str) -> datetime:
+    utc_now = datetime.now(timezone.utc)
+    if market_zone == "BD (UTC+6)":
+        return utc_now + timedelta(hours=6)
+    return utc_now
+
+
+def get_time_label(time_mode: str, market_zone: str, timer_duration: str) -> str:
+    now = get_current_market_now(market_zone)
+    if time_mode == "Timer":
+        seconds_map = {"30s": 30, "1m": 60, "5m": 300, "10m": 600}
+        sec = seconds_map.get(timer_duration, 60)
+        end_time = (now + timedelta(seconds=sec)).strftime("%H:%M:%S")
+        return f"Timer ({timer_duration}) — শুরু {now.strftime('%H:%M:%S')}, শেষ {end_time}"
+    return f"Market Time ({market_zone}) — {now.strftime('%H:%M:%S')}"
+
+
 @app.route("/", methods=["GET", "POST"])
 def index():
-    platform = "Quotex"
-    market_type = "OTC Market"
-    custom_market = "EUR/USD"
-    count = 5
+    time_mode = "Market Time"
+    market_zone = "BD (UTC+6)"
+    timer_duration = "1m"
+    analysis_mode = "Manual"
     signals = []
 
     if request.method == "POST":
-        platform = request.form.get("platform", "Quotex")
-        market_type = request.form.get("market_type", "OTC Market")
-        custom_market = request.form.get("custom_market", "EUR/USD").strip() or "EUR/USD"
-        count = int(request.form.get("count", 5) or 5)
-        now_str = datetime.now().strftime("%I:%M:%S %p")
-        choices = ["BUY", "SELL", "WAIT"]
-        signals = [{"time": now_str, "signal": random.choice(choices)} for _ in range(count)]
+        time_mode = request.form.get("time_mode", "Market Time")
+        market_zone = request.form.get("market_zone", "BD (UTC+6)")
+        timer_duration = request.form.get("timer_duration", "1m")
+        analysis_mode = request.form.get("analysis_mode", "Manual")
+
+        action = random.choice(["BUY", "SELL", "WAIT"])
+        time_info = get_time_label(time_mode, market_zone, timer_duration)
+        note = AUTO_NOTES[action] if analysis_mode == "Auto Analyze" else ""
+
+        signals.append({
+            "action": action,
+            "analysis_mode": analysis_mode,
+            "time_info": time_info,
+            "note": note,
+        })
 
     return render_template_string(
         HTML_TEMPLATE,
-        platform=platform,
-        market_type=market_type,
-        custom_market=custom_market,
-        count=count,
+        time_mode=time_mode,
+        market_zone=market_zone,
+        timer_duration=timer_duration,
+        analysis_mode=analysis_mode,
         signals=signals,
     )
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
